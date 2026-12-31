@@ -2,8 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "osm-area-export",
   "main": "src/index.tsx",
-  // Bundles the browser TypeScript (src/client) into public/app.js before dev and deploy.
-  "build": { "command": "pnpm build:client" },
+  // No "build" here: `pnpm build` bundles the browser code and `pnpm run deploy` only uploads.
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },

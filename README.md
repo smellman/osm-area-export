@@ -68,7 +68,7 @@ pnpm dev                # http://127.0.0.1:8787
 | `pnpm data:download` | Geofabrik から日本データを `data/osm/` に落とす。MD5 を確認し、最新なら落とさない |
 | `pnpm data:build` | `public/data/v1/` を作り直す（数 GB のメモリを使います） |
 | `pnpm data:prepare` | 上の 2 つを続けて実行 |
-| `pnpm data:check` | データがあるか確認（`pnpm deploy` の前に自動で実行） |
+| `pnpm data:check` | データがあるか確認（`pnpm build` の中で実行） |
 
 `public/data/v1/`（約 22 MB、gzip で約 5 MB）はコミットします。GitHub からデプロイするときに
 データを作り直さずに済むようにするためです。同じデータからは同じファイルができるので（作成日時は
@@ -85,16 +85,24 @@ pnpm db:migrate:remote
 pnpm exec wrangler secret put OPENSTREETMAP_ID
 pnpm exec wrangler secret put OPENSTREETMAP_SECRET
 pnpm exec wrangler secret put SESSION_SECRET
-pnpm deploy
+pnpm build
+pnpm run deploy
 ```
 
-`wrangler.jsonc` の `CONTACT_USER_AGENT`（連絡先 URL）を本番用に変えてください。地図のスタイルは `MAP_STYLE_URL` で変えられます。
+ビルドとデプロイは別のコマンドです。`pnpm build` は区域データの確認と画面の JS・CSS のビルド、
+`pnpm run deploy` は `wrangler deploy` だけを行います（`wrangler.jsonc` に `build` の設定はありません）。
+GitHub 連携の Workers Builds では、ビルドコマンドに `pnpm build`、デプロイコマンドに `pnpm run deploy` を
+設定します。`pnpm deploy` は pnpm 自体のコマンドと名前が重なるので、`run` を付けて呼んでください。
+
+地図のスタイルは `wrangler.jsonc` の `MAP_STYLE_URL` で変えられます。
 
 ## スクリプト
 
 | コマンド | 内容 |
 | --- | --- |
-| `pnpm dev` | ブラウザ用 TS をビルドしてローカルで起動 |
+| `pnpm dev` | ブラウザ用 TS を監視ビルドしながらローカルで起動（`dev:client` と `dev:server` を並行実行） |
+| `pnpm build` | 区域データの確認と、ブラウザ用 JS・CSS のビルド |
+| `pnpm run deploy` | `wrangler deploy` だけ（先に `pnpm build` が必要） |
 | `pnpm typecheck` | サーバーとブラウザの型チェック |
 | `pnpm test` | ユニットテスト（クエリ生成・入力検証・GeoJSON 変換） |
 | `pnpm cf-typegen` | `wrangler.jsonc` からバインディングの型を再生成 |

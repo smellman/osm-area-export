@@ -14,8 +14,9 @@
     {
       "binding": "DB",
       "database_name": "osm-area-export",
-      // Replace with the id printed by `wrangler d1 create osm-area-export` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // From `wrangler d1 create osm-area-export`. That command also appends its own
+      // entry here; drop that duplicate and keep this one (binding "DB" + migrations_dir).
+      "database_id": "fffabe40-348c-4bbf-9ca7-1f945305836b",
       "migrations_dir": "migrations"
     }
   ],

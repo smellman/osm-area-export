@@ -38,7 +38,8 @@ pnpm dev                # http://127.0.0.1:8787
 ## デプロイ
 
 ```sh
-pnpm exec wrangler d1 create osm-area-export   # 出力された database_id を wrangler.jsonc に書く
+pnpm exec wrangler d1 create osm-area-export   # 出力された database_id を wrangler.jsonc の DB の項目に書く
+# （このコマンドは wrangler.jsonc に別の項目を自動で追記することがある。追記されたら消して、DB の項目 1 つにまとめる）
 pnpm db:migrate:remote
 pnpm exec wrangler secret put OPENSTREETMAP_ID
 pnpm exec wrangler secret put OPENSTREETMAP_SECRET

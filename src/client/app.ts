@@ -2,10 +2,23 @@ import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, LngLatBoundsLike, MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import {
+  JAPAN_RELATION_ID,
+  descendantsAt,
+  placesPath,
+  prefecturePath,
+  rootPath,
+  toPlace,
+  type ChildArea,
+  type Place,
+  type PlacesFile,
+  type PrefectureFile,
+  type RootFile,
+} from '../lib/area-data';
+import { lookupBoundary, searchAreas, type AreaCandidate } from '../lib/nominatim';
+import { runOverpass, type OverpassResponse } from '../lib/overpass';
+import { runExport } from '../lib/run-export';
 
-type ChildArea = { relationId: number; name: string };
-type SearchResult = ChildArea & { displayName: string; addressType: string | null };
-type Place = { id: number; name: string; place: string; lng: number; lat: number };
 type LngLat = [number, number];
 type RelationArea = { kind: 'relation'; relationId: number; name: string };
 type PolygonArea = { kind: 'polygon'; name: string; coordinates: LngLat[] };
@@ -25,7 +38,6 @@ type SavedExport = {
   lastDownloadedAt: string | null;
 };
 
-const JAPAN_RELATION_ID = 382313;
 const MAX_POLYGON_VERTICES = 500;
 const DRAWN_AREA_NAME = '描いた範囲';
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -68,6 +80,78 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+// ---- OSM services, queried from the browser ----
+
+const appElement = document.querySelector<HTMLElement>('main.app');
+const config = {
+  mapStyleUrl: appElement?.dataset.mapStyleUrl,
+  overpassUrl: appElement?.dataset.overpassUrl,
+  nominatimUrl: appElement?.dataset.nominatimUrl,
+};
+if (!config.mapStyleUrl || !config.overpassUrl || !config.nominatimUrl) {
+  throw new Error('main.app needs data-map-style-url, data-overpass-url and data-nominatim-url');
+}
+const overpassConfig = { url: config.overpassUrl };
+const nominatimConfig = { baseUrl: config.nominatimUrl };
+
+/**
+ * Overpass gives each IP only a couple of query slots; downloading several saved
+ * exports in a row would collect 429s. Run queries one at a time.
+ */
+let overpassQueue: Promise<unknown> = Promise.resolve();
+function queryOverpass(query: string): Promise<OverpassResponse> {
+  const result = overpassQueue.then(() => runOverpass(query, overpassConfig));
+  overpassQueue = result.catch(() => undefined);
+  return result;
+}
+
+// ---- prebuilt area lists (public/data, made by `pnpm data:prepare`) ----
+
+/** Most place points shown in the picker; a whole city can have thousands. */
+const MAX_PLACES = 2000;
+
+async function getJson<T>(path: string): Promise<T | null> {
+  const res = await fetch(path);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return (await res.json()) as T;
+}
+
+let rootFile: Promise<RootFile | null> | null = null;
+const prefectureFiles = new Map<number, Promise<PrefectureFile | null>>();
+/** The prefecture whose file answers questions about cities, wards and towns. */
+let currentPrefecture: number | null = null;
+
+function loadPrefecture(id: number): Promise<PrefectureFile | null> {
+  let file = prefectureFiles.get(id);
+  if (!file) {
+    file = getJson<PrefectureFile>(prefecturePath(id));
+    // Let a failed load be retried on the next pick.
+    file.catch(() => prefectureFiles.delete(id));
+    prefectureFiles.set(id, file);
+  }
+  return file;
+}
+
+async function childAreas(parent: number, level: number): Promise<ChildArea[]> {
+  if (level === 4) {
+    rootFile ??= getJson<RootFile>(rootPath());
+    const root = await rootFile;
+    if (!root) throw new Error('区域データがありません。`pnpm data:prepare` を実行してください');
+    return root.prefectures.map(([relationId, , , name, nameEn]) => ({ relationId, name, nameEn }));
+  }
+  if (level === 7) currentPrefecture = parent;
+  if (currentPrefecture === null) return [];
+  const file = await loadPrefecture(currentPrefecture);
+  return file ? descendantsAt(file, parent, level) : [];
+}
+
+async function placePoints(parent: number): Promise<{ places: Place[]; truncated: boolean }> {
+  const file = await getJson<PlacesFile>(placesPath(parent));
+  const rows = file?.places ?? [];
+  return { places: rows.slice(0, MAX_PLACES).map(toPlace), truncated: rows.length > MAX_PLACES };
+}
+
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -82,9 +166,7 @@ function say(text: string, isError = false): void {
 // MapLibre runs tile parsing in a module worker; build:client copies it next to app.js.
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
 const mapElement = $<HTMLDivElement>('map');
-const styleUrl = mapElement.dataset.styleUrl;
-if (!styleUrl) throw new Error('#map needs data-style-url');
-const map = new maplibregl.Map({ container: mapElement, style: styleUrl, center: [137.5, 37.5], zoom: 4 });
+const map = new maplibregl.Map({ container: mapElement, style: config.mapStyleUrl, center: [137.5, 37.5], zoom: 4 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 const mapReady = new Promise<void>((resolve) => map.on('load', () => resolve()));
 
@@ -161,10 +243,14 @@ let viewRequest = 0;
 
 async function showArea(area: Area): Promise<void> {
   const request = ++viewRequest;
-  const feature =
-    area.kind === 'relation'
-      ? await api<Feature>(`/api/areas/${area.relationId}/boundary`)
-      : polygonFeature(area.coordinates);
+  let feature: Feature;
+  if (area.kind === 'relation') {
+    const geometry = await lookupBoundary(area.relationId, nominatimConfig);
+    if (!geometry) throw new Error('境界が見つかりません');
+    feature = { type: 'Feature', properties: { relationId: area.relationId }, geometry };
+  } else {
+    feature = polygonFeature(area.coordinates);
+  }
   await mapReady;
   map.getSource<GeoJSONSource>('area')?.setData(feature);
   const bounds = feature.geometry ? bbox(feature.geometry) : null;
@@ -240,7 +326,7 @@ async function loadPicker(index: number, parent: number): Promise<void> {
   // Ignore a response that arrives after the user has already chosen something else.
   const request = select.dataset.request;
   try {
-    const areas = await api<ChildArea[]>(`/api/areas/children?parent=${parent}&level=${level}`);
+    const areas = await childAreas(parent, level);
     if (select.dataset.request !== request) return;
     if (select === townSelect) {
       // No town boundaries here: offer the named place points instead, to draw around.
@@ -293,7 +379,7 @@ $<HTMLFormElement>('search-form').addEventListener('submit', async (ev) => {
   if (!q) return;
   list.replaceChildren();
   try {
-    const results = await api<SearchResult[]>(`/api/areas/search?q=${encodeURIComponent(q)}`);
+    const results: AreaCandidate[] = await searchAreas(q, nominatimConfig);
     if (results.length === 0) {
       list.append(Object.assign(document.createElement('li'), { textContent: '見つかりません' }));
     }
@@ -334,7 +420,7 @@ async function loadPlaces(parent: number): Promise<void> {
   placeSelect.disabled = true;
   placeSelect.replaceChildren(new Option('読み込み中…', ''));
   try {
-    const result = await api<{ places: Place[]; truncated: boolean }>(`/api/areas/places?parent=${parent}`);
+    const result = await placePoints(parent);
     if (placeSelect.dataset.request !== request) return;
     places = result.places;
     if (places.length === 0) {
@@ -494,19 +580,26 @@ exportForm.addEventListener('submit', async (ev) => {
 
 async function download(item: SavedExport): Promise<void> {
   say(`「${item.name}」を取得中…（大きな範囲は数分かかります）`);
-  const res = await fetch(`/api/exports/${item.id}/download`);
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-    say(`ダウンロードできません: ${typeof body.error === 'string' ? body.error : res.status}`, true);
+  let geojson;
+  try {
+    geojson = await runExport(item.params, queryOverpass);
+  } catch (e) {
+    say(`ダウンロードできません: ${errorText(e)}`, true);
     return;
   }
-  const blob = await res.blob();
+  const blob = new Blob([JSON.stringify(geojson)], { type: 'application/geo+json' });
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: `${item.name}.geojson` });
   a.click();
   URL.revokeObjectURL(url);
-  say(`「${item.name}」をダウンロードしました`);
-  await refreshExports();
+  say(`「${item.name}」をダウンロードしました（${geojson.features.length} 件）`);
+  try {
+    await api(`/api/exports/${item.id}/downloaded`, { method: 'POST' });
+    await refreshExports();
+  } catch (e) {
+    // The file is saved; only the "last downloaded" date failed to update.
+    console.warn('could not record the download', e);
+  }
 }
 
 function describe(p: ExportParams): string {

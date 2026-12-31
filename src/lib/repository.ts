@@ -84,11 +84,12 @@ export async function deleteExport(db: D1Database, userId: number, id: string): 
   return result.meta.changes > 0;
 }
 
-export async function markDownloaded(db: D1Database, userId: number, id: string): Promise<void> {
-  await db
+export async function markDownloaded(db: D1Database, userId: number, id: string): Promise<boolean> {
+  const result = await db
     .prepare(
       `UPDATE exports SET last_downloaded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1 AND user_id = ?2`,
     )
     .bind(id, userId)
     .run();
+  return result.meta.changes > 0;
 }

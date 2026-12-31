@@ -9,13 +9,37 @@ Cloudflare Workers アプリです。エクスポートの条件はユーザー�
 - Hono（Workers 上で SSR + JSON API）、TypeScript（サーバー・ブラウザとも）
 - ログイン: `@hono/oauth-providers/openstreetmap`（OAuth 2.0 + PKCE、スコープ `read_prefs`）
 - 保存先: Cloudflare D1。セッションは署名付き JWT の Cookie
-- 範囲の一覧: Overpass API（`admin_level` 4=都道府県、7=市区町村、8=政令市の区、9=町・大字、10=丁目）
+- 範囲の一覧: Geofabrik の日本データから事前に作った静的ファイル（`admin_level` 4=都道府県、7=市区町村、8=政令市の区、9=町・大字、10=丁目）
   - 町・丁目の境界は OSM に入っている地域だけです（例: 新宿区は町 94・丁目 80、横浜市中区は町 2・丁目 0）
 - 町の境界がない区域では、町名の点（`place=neighbourhood` など）を一覧にし、選ぶとその場所へ移動して描画を始めます
 - 地図で描いた範囲: 多角形（3〜500 点）。Overpass の `poly:` で絞り込み
 - 名前検索と境界の表示: Nominatim
 - 地物の取得: Overpass API → `osmtogeojson`
 - 地図: MapLibre GL JS + tile.openstreetmap.jp の OpenMapTiles スタイル
+
+### Overpass と Nominatim はブラウザから呼ぶ
+
+overpass-api.de は Cloudflare Workers の送信元 IP からの接続を受け付けません（Workers から呼ぶと
+Cloudflare の 521 になります）。そのため、Overpass と Nominatim への問い合わせ、GeoJSON への変換は
+すべて利用者のブラウザで行い、Workers はログインと条件の保存だけを担当します。
+
+- Overpass への問い合わせは、ブラウザ内で 1 件ずつ順に送ります（IP ごとの同時実行数の制限があるため）
+- ブラウザからは User-Agent を指定できないので、Referer でアプリを識別してもらいます。
+  `Referrer-Policy` は `strict-origin-when-cross-origin` にしています
+- Overpass の応答は 100 MB までです。大きな範囲はブラウザが重くなります
+
+### 区域の一覧は事前に作る
+
+都道府県〜丁目の一覧と町名の点は、Geofabrik の日本データ（`japan-latest.osm.pbf`）から
+`pnpm data:prepare` で作り、`public/data/v1/` に静的ファイルとして置きます。画面は選んだ地域の
+ファイルだけを読みます。
+
+- `areas/root.json`: 都道府県の一覧
+- `areas/<都道府県の relation ID>.json`: その都道府県の市区町村・区・町・丁目（約 2.5 万件を 47 ファイルに分割）
+- `places/<市区町村または区の relation ID>.json`: その中の町名の点（全国で約 22 万件）
+
+各区域がどの区域の中にあるかは、区域の内部の 1 点が、どの上位の区域の多角形に入るかで決めています。
+D1 にしなかったのは、無料プランの書き込み上限（1 日 10 万行）を、毎月の入れ替えで超えてしまうためです。
 
 ## セットアップ
 
@@ -34,6 +58,23 @@ pnpm dev                # http://127.0.0.1:8787
    - 権限: 「ユーザー設定を読み取る」(`read_prefs`) だけ
 2. `.dev.vars` に `OPENSTREETMAP_ID` / `OPENSTREETMAP_SECRET` / `SESSION_SECRET`（`openssl rand -base64 48`）を書く
 
+
+### 区域データ
+
+`osmium`（`brew install osmium-tool`）が必要です。
+
+| コマンド | 内容 |
+| --- | --- |
+| `pnpm data:download` | Geofabrik から日本データを `data/osm/` に落とす。MD5 を確認し、最新なら落とさない |
+| `pnpm data:build` | `public/data/v1/` を作り直す（数 GB のメモリを使います） |
+| `pnpm data:prepare` | 上の 2 つを続けて実行 |
+| `pnpm data:check` | データがあるか確認（`pnpm deploy` の前に自動で実行） |
+
+`public/data/v1/`（約 22 MB、gzip で約 5 MB）はコミットします。GitHub からデプロイするときに
+データを作り直さずに済むようにするためです。同じデータからは同じファイルができるので（作成日時は
+入れていません）、更新時の差分は変わった区域のファイルだけです。ダウンロードした `data/` は Git に入れません。
+
+行政区域はほとんど変わらないので、月 1 回程度 `pnpm data:prepare` → コミット → デプロイ で十分です。
 
 ## デプロイ
 
@@ -64,13 +105,9 @@ pnpm deploy
 
 | メソッド | パス | 内容 |
 | --- | --- | --- |
-| GET | `/api/areas/children?parent=<relationId>&level=<n>` | 子の行政区域（parent 省略時は日本、level は 4・7〜10） |
-| GET | `/api/areas/search?q=` | 行政区域の名前検索 |
-| GET | `/api/areas/places?parent=<relationId>` | 区域内の町名の点（最大 2000 件） |
-| GET | `/api/areas/:relationId/boundary` | 簡略化した境界（地図表示用） |
 | GET / POST | `/api/exports` | 保存済みの条件の一覧 / 保存 |
 | DELETE | `/api/exports/:id` | 削除 |
-| GET | `/api/exports/:id/download` | 条件を実行して GeoJSON を返す（1 ユーザー 5 回/分） |
+| POST | `/api/exports/:id/downloaded` | ダウンロードした日時を記録する |
 
 出力の FeatureCollection には `attribution`、`license`、`osm_base`（データ時点）、`generated_at` が付きます。
 

@@ -7,13 +7,17 @@
   },
   "scripts": {
     "dev": "wrangler dev --ip 127.0.0.1 --port 8787",
-    "deploy": "wrangler deploy --minify",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.client.json",
+    "deploy": "node scripts/data/check.ts && wrangler deploy --minify",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.scripts.json",
     "test": "vitest run",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
     "db:migrate:local": "wrangler d1 migrations apply osm-area-export --local",
     "db:migrate:remote": "wrangler d1 migrations apply osm-area-export --remote",
-    "build:client": "esbuild src/client/app.ts --bundle --format=esm --target=es2022 --minify --outfile=public/app.js && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/"
+    "build:client": "esbuild src/client/app.ts --bundle --format=esm --target=es2022 --minify --outfile=public/app.js && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/",
+    "data:download": "node scripts/data/download.ts",
+    "data:build": "node --max-old-space-size=8192 scripts/data/build.ts",
+    "data:prepare": "pnpm data:download && pnpm data:build",
+    "data:check": "node scripts/data/check.ts"
   },
   "dependencies": {
     "@hono/oauth-providers": "^0.9.4",
@@ -25,7 +29,9 @@
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
+    "flatbush": "^4.10.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"

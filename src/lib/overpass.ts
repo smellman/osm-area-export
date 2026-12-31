@@ -5,10 +5,10 @@ import type { ExportParams, PolygonArea } from './export-params';
 /** Overpass server-side timeout in seconds. */
 const QUERY_TIMEOUT_SECONDS = 180;
 /**
- * Largest Overpass response we accept. A Worker has 128 MB of memory, and the JSON,
- * the parsed objects and the GeoJSON all live in it at once.
+ * Largest Overpass response we accept. The browser holds the JSON, the parsed objects
+ * and the GeoJSON in memory at once; beyond this a tab gets slow or crashes.
  */
-export const MAX_RESPONSE_BYTES = 25 * 1024 * 1024;
+export const MAX_RESPONSE_BYTES = 100 * 1024 * 1024;
 
 export const ATTRIBUTION = '© OpenStreetMap contributors';
 export const LICENSE = 'ODbL-1.0 (https://www.openstreetmap.org/copyright)';
@@ -78,31 +78,6 @@ export function polygonToGeoJSON(area: PolygonArea, now: Date = new Date()): Exp
   };
 }
 
-/** Child administrative areas, e.g. municipalities (level 7) inside a prefecture. */
-export function buildChildrenQuery(parentRelationId: number, adminLevel: number): string {
-  return [
-    '[out:json][timeout:60];',
-    `rel(${Math.trunc(parentRelationId)});map_to_area->.p;`,
-    `rel(area.p)["boundary"="administrative"]["admin_level"=${quoteQL(String(adminLevel))}];`,
-    'out tags;',
-  ].join('\n');
-}
-
-/**
- * Named place points (町名・丁目・集落) inside an area. Used where OSM has no town
- * boundaries: the point tells the user where to draw, it is not an area by itself.
- */
-export const PLACE_TYPES = ['suburb', 'quarter', 'neighbourhood', 'village', 'hamlet', 'locality', 'isolated_dwelling'];
-
-export function buildPlacesQuery(parentRelationId: number): string {
-  return [
-    '[out:json][timeout:60];',
-    `rel(${Math.trunc(parentRelationId)});map_to_area->.p;`,
-    `node(area.p)["place"~${quoteQL(`^(${PLACE_TYPES.join('|')})$`)}]["name"];`,
-    'out body;',
-  ].join('\n');
-}
-
 export type OverpassResponse = {
   osm3s?: { timestamp_osm_base?: string };
   remark?: string;
@@ -119,7 +94,12 @@ export type OverpassElement = {
   members?: { type: 'node' | 'way' | 'relation'; ref: number; role: string }[];
 };
 
-type OverpassConfig = { url: string; userAgent: string };
+/**
+ * Runs in the browser: overpass-api.de refuses connections from Cloudflare Workers'
+ * shared egress IPs, so each user queries it from their own connection. Browsers do not
+ * let us set User-Agent; the Referer header identifies the app instead.
+ */
+type OverpassConfig = { url: string };
 
 export async function runOverpass(query: string, config: OverpassConfig): Promise<OverpassResponse> {
   let res: Response;
@@ -128,15 +108,20 @@ export async function runOverpass(query: string, config: OverpassConfig): Promis
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent': config.userAgent,
         Accept: 'application/json',
       },
       body: new URLSearchParams({ data: query }),
     });
   } catch (error) {
+    console.error('Overpass fetch failed', error);
     throw new OverpassError('Overpass API is unreachable', 502, { cause: error });
   }
 
+  if (!res.ok) {
+    // Log what the server said; the client only gets a short message.
+    const body = await res.text().catch(() => '');
+    console.error('Overpass error response', res.status, body.slice(0, 500));
+  }
   if (res.status === 429) throw new OverpassError('Overpass API rate limit reached; try again later', 429);
   if (res.status === 504) throw new OverpassError('Overpass API timed out; narrow the area or filters', 504);
   if (!res.ok) throw new OverpassError(`Overpass API returned ${res.status}`, 502);
@@ -146,6 +131,7 @@ export async function runOverpass(query: string, config: OverpassConfig): Promis
   try {
     data = JSON.parse(text) as OverpassResponse;
   } catch (error) {
+    console.error('Overpass returned non-JSON', res.headers.get('Content-Type'), text.slice(0, 500));
     throw new OverpassError('Overpass API returned invalid JSON', 502, { cause: error });
   }
   // Overpass reports runtime errors (timeouts, out of memory) in "remark" with HTTP 200.

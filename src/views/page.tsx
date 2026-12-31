@@ -1,9 +1,12 @@
 import type { FC } from 'hono/jsx';
 import type { SessionUser } from '../types';
 
-type Props = { user: SessionUser | null; mapStyleUrl: string };
+/** Endpoints the browser uses directly (Overpass and Nominatim are queried from the client). */
+export type ClientConfig = { mapStyleUrl: string; overpassUrl: string; nominatimUrl: string };
 
-export const Page: FC<Props> = ({ user, mapStyleUrl }) => (
+type Props = { user: SessionUser | null; config: ClientConfig };
+
+export const Page: FC<Props> = ({ user, config }) => (
   <html lang="ja">
     <head>
       <meta charset="utf-8" />
@@ -23,7 +26,7 @@ export const Page: FC<Props> = ({ user, mapStyleUrl }) => (
           </form>
         ) : null}
       </header>
-      {user ? <App mapStyleUrl={mapStyleUrl} /> : <SignIn />}
+      {user ? <App config={config} /> : <SignIn />}
       <footer>
         Data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL
       </footer>
@@ -42,8 +45,13 @@ const SignIn: FC = () => (
   </main>
 );
 
-const App: FC<{ mapStyleUrl: string }> = ({ mapStyleUrl }) => (
-  <main class="app">
+const App: FC<{ config: ClientConfig }> = ({ config }) => (
+  <main
+    class="app"
+    data-map-style-url={config.mapStyleUrl}
+    data-overpass-url={config.overpassUrl}
+    data-nominatim-url={config.nominatimUrl}
+  >
     <section class="panel">
       <h2>1. 範囲を選ぶ</h2>
       <label>
@@ -147,6 +155,6 @@ const App: FC<{ mapStyleUrl: string }> = ({ mapStyleUrl }) => (
       <h2>3. 保存したエクスポート</h2>
       <ul id="exports" class="exports" />
     </section>
-    <div id="map" data-style-url={mapStyleUrl} />
+    <div id="map" />
   </main>
 );

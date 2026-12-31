@@ -7,3 +7,4 @@ public/app.js
 public/app.css
 .playwright-mcp/
 public/maplibre-gl-worker.mjs
+/data/

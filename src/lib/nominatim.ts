@@ -7,7 +7,12 @@ export type AreaCandidate = {
   addressType: string | null;
 };
 
-type NominatimConfig = { baseUrl: string; userAgent: string };
+/**
+ * Runs in the browser, like the Overpass client. Nominatim's usage policy asks apps to
+ * identify themselves; from a browser that is the Referer header, so the page must not
+ * send `Referrer-Policy: no-referrer`.
+ */
+type NominatimConfig = { baseUrl: string };
 
 type NominatimPlace = {
   osm_type: string;
@@ -33,11 +38,7 @@ async function nominatim(path: string, params: Record<string, string>, config: N
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   let res: Response;
   try {
-    res = await fetch(url, {
-      headers: { 'User-Agent': config.userAgent, 'Accept-Language': 'ja,en' },
-      // Nominatim asks clients to cache; the Workers cache honours this on custom domains.
-      cf: { cacheTtl: 60 * 60 * 24, cacheEverything: true },
-    });
+    res = await fetch(url, { headers: { 'Accept-Language': 'ja,en' } });
   } catch (error) {
     throw new NominatimError('Nominatim is unreachable', { cause: error });
   }

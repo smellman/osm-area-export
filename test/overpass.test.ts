@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { exportParamsSchema } from '../src/lib/export-params';
 import {
-  buildChildrenQuery,
   buildExportQuery,
-  buildPlacesQuery,
   polygonToGeoJSON,
   quoteQL,
   toGeoJSON,
   type OverpassResponse,
 } from '../src/lib/overpass';
-import { contentDisposition } from '../src/lib/http';
+import { descendantsAt, type PrefectureFile } from '../src/lib/area-data';
+import { runExport } from '../src/lib/run-export';
 
 const TRIANGLE = {
   kind: 'polygon' as const,
@@ -113,20 +112,6 @@ describe('polygonToGeoJSON', () => {
   });
 });
 
-describe('buildChildrenQuery', () => {
-  it('selects administrative relations at a level inside the parent', () => {
-    expect(buildChildrenQuery(382313, 4)).toContain('rel(area.p)["boundary"="administrative"]["admin_level"="4"];');
-  });
-});
-
-describe('buildPlacesQuery', () => {
-  it('selects named place nodes inside the area', () => {
-    const q = buildPlacesQuery(2679955);
-    expect(q).toContain('rel(2679955);map_to_area->.p;');
-    expect(q).toContain('node(area.p)["place"~"^(suburb|quarter|neighbourhood|village|hamlet|locality|isolated_dwelling)$"]["name"];');
-  });
-});
-
 describe('toGeoJSON', () => {
   it('converts a closed way to a polygon and adds attribution', () => {
     const data: OverpassResponse = {
@@ -147,10 +132,58 @@ describe('toGeoJSON', () => {
   });
 });
 
-describe('contentDisposition', () => {
-  it('keeps a UTF-8 name and an ASCII fallback', () => {
-    expect(contentDisposition('東京都.geojson')).toBe(
-      `attachment; filename="___.geojson"; filename*=UTF-8''%E6%9D%B1%E4%BA%AC%E9%83%BD.geojson`,
+describe('runExport', () => {
+  const noQuery = () => Promise.reject(new Error('no query expected'));
+
+  it('returns a drawn polygon boundary without querying Overpass', async () => {
+    const fc = await runExport(exportParamsSchema.parse({ area: TRIANGLE, mode: 'boundary' }), noQuery);
+    expect(fc.features[0]?.geometry.type).toBe('Polygon');
+  });
+
+  it('keeps only the relation itself for a relation boundary', async () => {
+    const fc = await runExport(
+      exportParamsSchema.parse({ area: { kind: 'relation', relationId: 100, name: 'x' }, mode: 'boundary' }),
+      async (): Promise<OverpassResponse> => ({
+        elements: [
+          { type: 'node', id: 1, lat: 35, lon: 139 },
+          { type: 'node', id: 2, lat: 35, lon: 139.1 },
+          { type: 'node', id: 3, lat: 35.1, lon: 139.1 },
+          { type: 'node', id: 9, lat: 35.05, lon: 139.05, tags: { name: '役所', amenity: 'townhall' } },
+          { type: 'way', id: 10, nodes: [1, 2, 3, 1] },
+          {
+            type: 'relation',
+            id: 100,
+            tags: { type: 'boundary', boundary: 'administrative', name: 'x' },
+            members: [
+              { type: 'way', ref: 10, role: 'outer' },
+              { type: 'node', ref: 9, role: 'admin_centre' },
+            ],
+          },
+        ],
+      }),
     );
+    expect(fc.features.map((f) => f.properties?.id)).toEqual(['relation/100']);
+  });
+});
+
+describe('descendantsAt', () => {
+  // 神奈川県 > 横浜市 > 中区 > 山下町, and 鎌倉市 directly under the prefecture.
+  const file: PrefectureFile = {
+    prefecture: [2689487, 4, 382313, '神奈川県', null],
+    areas: [
+      [1, 7, 2689487, '横浜市', null],
+      [2, 7, 2689487, '鎌倉市', null],
+      [3, 8, 1, '中区', null],
+      [4, 9, 3, '山下町', null],
+    ],
+  };
+
+  it('lists direct children', () => {
+    expect(descendantsAt(file, 2689487, 7).map((a) => a.name)).toEqual(['横浜市', '鎌倉市']);
+  });
+
+  it('lists towns of a designated city through its wards', () => {
+    expect(descendantsAt(file, 1, 9).map((a) => a.name)).toEqual(['山下町']);
+    expect(descendantsAt(file, 2, 9)).toEqual([]);
   });
 });

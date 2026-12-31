@@ -84,12 +84,15 @@ const App: FC<{ config: ClientConfig }> = ({ config }) => (
           <option value="">（町全体）</option>
         </select>
       </label>
-      <label id="place-picker" hidden>
-        町名から探す
-        <select id="place">
+      <div id="place-picker" class="place-picker" hidden>
+        <label>
+          町名から探す
+          <input id="place-filter" type="search" placeholder="名前で絞り込み（例: 都賀）" autocomplete="off" />
+        </label>
+        <select id="place" aria-label="町名">
           <option value="">選択してください</option>
         </select>
-      </label>
+      </div>
       <p class="hint">
         町・丁目は OSM に境界が入っている地域だけ選べます。ない地域は「町名から探す」でその場所へ移動し、地図で範囲を描いてください。
       </p>

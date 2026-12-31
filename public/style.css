@@ -129,6 +129,11 @@ fieldset[disabled] {
   opacity: 0.5;
 }
 
+/* "町名から探す": the filter box sits right above the list it narrows. */
+.place-picker select {
+  margin-bottom: 0.4rem;
+}
+
 /* Search box with its button on the same line. */
 .row {
   display: flex;

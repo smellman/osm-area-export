@@ -53,7 +53,8 @@ const citySelect = $<HTMLSelectElement>('city');
 const wardSelect = $<HTMLSelectElement>('ward');
 const townSelect = $<HTMLSelectElement>('town');
 const chomeSelect = $<HTMLSelectElement>('chome');
-const placePicker = $<HTMLLabelElement>('place-picker');
+const placePicker = $<HTMLDivElement>('place-picker');
+const placeFilter = $<HTMLInputElement>('place-filter');
 const placeSelect = $<HTMLSelectElement>('place');
 const selectedName = $<HTMLElement>('selected-name');
 const drawStart = $<HTMLButtonElement>('draw-start');
@@ -107,7 +108,7 @@ function queryOverpass(query: string): Promise<OverpassResponse> {
 
 // ---- prebuilt area lists (public/data, made by `pnpm data:prepare`) ----
 
-/** Most place points shown in the picker; a whole city can have thousands. */
+/** Most place points listed at once; a whole city can have thousands, so the filter narrows them. */
 const MAX_PLACES = 2000;
 
 async function getJson<T>(path: string): Promise<T | null> {
@@ -146,10 +147,9 @@ async function childAreas(parent: number, level: number): Promise<ChildArea[]> {
   return file ? descendantsAt(file, parent, level) : [];
 }
 
-async function placePoints(parent: number): Promise<{ places: Place[]; truncated: boolean }> {
+async function placePoints(parent: number): Promise<Place[]> {
   const file = await getJson<PlacesFile>(placesPath(parent));
-  const rows = file?.places ?? [];
-  return { places: rows.slice(0, MAX_PLACES).map(toPlace), truncated: rows.length > MAX_PLACES };
+  return (file?.places ?? []).map(toPlace);
 }
 
 function errorText(e: unknown): string {
@@ -408,6 +408,8 @@ function hidePlaces(): void {
   placeSelect.dataset.request = String(Number(placeSelect.dataset.request ?? 0) + 1);
   places = [];
   placePicker.hidden = true;
+  placeFilter.value = '';
+  placeFilter.disabled = true;
   placeSelect.replaceChildren(new Option('選択してください', ''));
   placeMarker?.remove();
   placeMarker = null;
@@ -420,22 +422,42 @@ async function loadPlaces(parent: number): Promise<void> {
   placeSelect.disabled = true;
   placeSelect.replaceChildren(new Option('読み込み中…', ''));
   try {
-    const result = await placePoints(parent);
+    const loaded = await placePoints(parent);
     if (placeSelect.dataset.request !== request) return;
-    places = result.places;
+    places = loaded;
     if (places.length === 0) {
       placeSelect.replaceChildren(new Option('（町名の点もなし）', ''));
       return;
     }
-    const label = result.truncated ? `選択してください（先頭 ${places.length} 件）` : '選択してください';
-    placeSelect.replaceChildren(new Option(label, ''), ...places.map((p, i) => new Option(p.name, String(i))));
-    placeSelect.disabled = false;
+    placeFilter.disabled = false;
+    renderPlaces();
   } catch (e) {
     if (placeSelect.dataset.request !== request) return;
     placePicker.hidden = true;
     say(`町名の一覧を取得できません: ${errorText(e)}`, true);
   }
 }
+
+/** Folds width and case so that ｔｏｇａ, Toga and toga, or full- and half-width digits, match. */
+function normalizeName(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+}
+
+/** Fills the place select with the places whose name contains the filter text. */
+function renderPlaces(): void {
+  const query = normalizeName(placeFilter.value);
+  const matches = places.flatMap((p, i) => (query === '' || normalizeName(p.name).includes(query) ? [i] : []));
+  const shown = matches.slice(0, MAX_PLACES);
+  let label: string;
+  if (matches.length === 0) label = '（一致する町名なし）';
+  else if (shown.length < matches.length) label = `選択してください（${matches.length} 件中 先頭 ${shown.length} 件。名前で絞り込めます）`;
+  else if (query !== '') label = `選択してください（${matches.length} 件一致）`;
+  else label = '選択してください';
+  placeSelect.replaceChildren(new Option(label, ''), ...shown.map((i) => new Option(places[i]?.name ?? '', String(i))));
+  placeSelect.disabled = matches.length === 0;
+}
+
+placeFilter.addEventListener('input', renderPlaces);
 
 placeSelect.addEventListener('change', () => {
   const place = places[Number(placeSelect.value)];

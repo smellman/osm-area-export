@@ -44,7 +44,7 @@ D1 にしなかったのは、無料プランの書き込み上限（1 日 10 �
 ## セットアップ
 
 ```sh
-asdf install            # .tool-versions の Node.js 26 と pnpm
+asdf install            # .tool-versions の Node.js 24（Workers Builds と同じ版）。pnpm は package.json の packageManager で固定
 pnpm install
 cp .dev.vars.example .dev.vars   # 値を埋める（下記）
 pnpm db:migrate:local

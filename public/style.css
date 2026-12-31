@@ -1,0 +1,215 @@
+/*
+ * Styles for the page rendered by src/views/page.tsx.
+ * Sections follow the page from top to bottom.
+ */
+
+/* ---------- Design tokens ---------- */
+
+:root {
+  --color-border: #ddd;
+  --color-text-muted: #555;
+  --color-link: #0645ad;
+  --color-danger: #b00020;
+  --color-primary: #7ebc6f; /* OpenStreetMap green */
+  --color-on-primary: #fff;
+
+  --radius: 4px;
+  --panel-width-min: 20rem;
+  --panel-width-max: 26rem;
+}
+
+/* ---------- Base ---------- */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+button,
+a.button {
+  cursor: pointer;
+}
+
+/* Main call to action, e.g. "Sign in with OpenStreetMap". */
+a.button {
+  display: inline-block;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  text-decoration: none;
+}
+
+.danger {
+  color: var(--color-danger);
+}
+
+/* ---------- Header ---------- */
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+/* Signed-in user's name and the logout button. */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* ---------- Sign-in page ---------- */
+
+main.signin {
+  max-width: 40rem;
+  padding: 2rem;
+}
+
+/* ---------- App layout: side panel + map ---------- */
+
+main.app {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(var(--panel-width-min), var(--panel-width-max)) 1fr;
+  min-height: 0;
+}
+
+.panel {
+  /* Scrolls on its own so the map stays in view. 6rem leaves room for header and footer. */
+  max-height: calc(100vh - 6rem);
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+#map {
+  min-height: 400px;
+}
+
+/* ---------- Panel: forms ---------- */
+
+.panel h2 {
+  margin: 1.2rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.panel label {
+  display: block;
+  margin: 0.4rem 0;
+}
+
+/* Text fields and selects take the full panel width; radios and checkboxes keep their size. */
+.panel select,
+.panel textarea,
+.panel input:not([type="radio"]):not([type="checkbox"]) {
+  width: 100%;
+  padding: 0.3rem;
+}
+
+fieldset {
+  margin: 0.5rem 0;
+  border: 1px solid var(--color-border);
+}
+
+fieldset[disabled] {
+  opacity: 0.5;
+}
+
+/* Search box with its button on the same line. */
+.row {
+  display: flex;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+
+.row input {
+  flex: 1;
+  min-width: 0; /* lets the input shrink instead of pushing the button out */
+}
+
+.row button {
+  white-space: nowrap;
+}
+
+/* Status line under the export form. */
+#message.error {
+  color: var(--color-danger);
+}
+
+/* ---------- Panel: lists ---------- */
+
+.results,
+.exports {
+  margin: 0.3rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Search results look like links. */
+.results button {
+  padding: 0.2rem 0;
+  border: none;
+  background: none;
+  color: var(--color-link);
+  text-align: left;
+}
+
+/* Saved exports, one card each. */
+.exports li {
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.exports button {
+  margin: 0.3rem 0.3rem 0 0;
+}
+
+.detail {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* ---------- Panel: drawing an area ---------- */
+
+.draw {
+  margin: 0.5rem 0;
+}
+
+.draw button {
+  margin: 0.3rem 0.3rem 0 0;
+}
+
+.hint {
+  margin: 0.3rem 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* Crosshair while placing vertices. MapLibre sets its own cursor on the canvas. */
+#map.drawing .maplibregl-canvas-container {
+  cursor: crosshair;
+}
+
+/* ---------- Footer ---------- */
+
+footer {
+  padding: 0.3rem 1rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.8rem;
+}

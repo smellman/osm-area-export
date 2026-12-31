@@ -1,0 +1,8 @@
+# Copy to .dev.vars and fill in. Register an OAuth2 app at
+# https://www.openstreetmap.org/oauth2/applications
+# Redirect URI: http://127.0.0.1:8787/auth/osm   Scope: read_prefs
+# (OSM rejects plain-http redirect URIs except for 127.0.0.1 and [::1]; "localhost" is refused.)
+OPENSTREETMAP_ID=
+OPENSTREETMAP_SECRET=
+# Random string, at least 32 bytes: `openssl rand -base64 48`
+SESSION_SECRET=

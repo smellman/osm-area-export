@@ -1,0 +1,33 @@
+{
+  "name": "osm-area-export",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8787",
+    "deploy": "wrangler deploy --minify",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.client.json",
+    "test": "vitest run",
+    "cf-typegen": "wrangler types --env-interface CloudflareBindings",
+    "db:migrate:local": "wrangler d1 migrations apply osm-area-export --local",
+    "db:migrate:remote": "wrangler d1 migrations apply osm-area-export --remote",
+    "build:client": "esbuild src/client/app.ts --bundle --format=esm --target=es2022 --minify --outfile=public/app.js && cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/"
+  },
+  "dependencies": {
+    "@hono/oauth-providers": "^0.9.4",
+    "@hono/zod-validator": "^0.9.3",
+    "hono": "^5.0.7",
+    "maplibre-gl": "^6.23.1",
+    "osmtogeojson": "3.0.0-beta.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+dist/
+public/app.js
+public/app.css
+.playwright-mcp/
+public/maplibre-gl-worker.mjs
